@@ -301,12 +301,10 @@ internal static class InstructionFactory
     /// <para>
     /// <b>eventFlagId</b> is a per-item dedup flag the engine reads/writes
     /// atomically: the give is skipped when the flag is ON and the engine
-    /// sets it ON after a successful give. The Roundtable care-package
-    /// splicer allocates 20 stride-1 flags (1049308318..1049308337) so each
-    /// <c>DirectlyGivePlayerItem</c> in the chain has its own dedup slot —
-    /// the outer event-level guard already prevents re-entry, but the per-
-    /// item flag adds a second line of defence and matches the vanilla
-    /// usage pattern.
+    /// sets it ON after a successful give. The care package uses
+    /// <see cref="RoundtableCarePackageConstants.PerItemFlag"/>, one flag
+    /// per piece in <c>1049308360..1049308379</c>. Those flags are cleared
+    /// before a re-grant so a new seed is not blocked by the previous set.
     /// </para>
     /// </summary>
     public const int DirectlyGivePlayerItemArgLen = 16;

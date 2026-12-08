@@ -10,7 +10,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BossRush.Gui", "src\BossRus
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BossRush.Tests", "tests\BossRush.Tests\BossRush.Tests.csproj", "{1A4CC8F1-0001-4000-8000-000000000004}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoulsFormats", "dependencies\SoulsFormatsNEXT\SoulsFormats\SoulsFormats.csproj", "{A606AF94-FC9D-9066-F0A1-BB28FF0738EB}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoulsFormats", "build\SoulsFormats.net8.csproj", "{A606AF94-FC9D-9066-F0A1-BB28FF0738EB}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+using System.Text;
 using BossRush.Core.Prng;
 using Xunit;
 
@@ -86,5 +87,36 @@ public class PrngTests
     {
         var r = new ShakeDeterministicRng("x");
         Assert.Equal(42, r.Choice(new[] { 42 }));
+    }
+
+    [Fact]
+    public void Shake256_EmptyAndAbc_MatchFips202()
+    {
+        // hashlib.shake_256 / FIPS 202. The 8 bytes at offset 136 cross
+        // the 136-byte rate, so the second squeeze is covered too.
+        Assert.Equal(
+            "46b9dd2b0ba88d13233b3feb743eeb243fcd52ea62b81b82b50c27646ed5762f",
+            ToHex(Hash(System.Array.Empty<byte>(), 32)));
+        Assert.Equal(
+            "483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739",
+            ToHex(Hash(Encoding.ASCII.GetBytes("abc"), 32)));
+
+        byte[] longEmpty = Hash(System.Array.Empty<byte>(), 160);
+        Assert.Equal("943b6aec468a2d62", ToHex(longEmpty.AsSpan(136, 8).ToArray()));
+    }
+
+    private static byte[] Hash(byte[] input, int n)
+    {
+        var shake = new Shake256Managed();
+        shake.Append(input);
+        return shake.Squeeze(n);
+    }
+
+    private static string ToHex(byte[] bytes)
+    {
+        var sb = new StringBuilder(bytes.Length * 2);
+        foreach (byte b in bytes)
+            sb.Append(b.ToString("x2"));
+        return sb.ToString();
     }
 }

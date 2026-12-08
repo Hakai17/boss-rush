@@ -91,6 +91,12 @@ public sealed class PipelineRunner
         var pool = JsonLoader.LoadFile<ShopPoolFile>(Options.ShopPoolPath);
         TierRewardsPlan plan = ShopRollGenerator.BuildPlan(seed, pool);
 
+        string armorPoolJsonPath = Path.Combine(
+            Options.SourceModDir, SmithboxArmorPoolSource.DefaultRelativePath);
+        SmithboxArmorPoolSource? armorPool = File.Exists(armorPoolJsonPath)
+            ? new SmithboxArmorPoolSource(armorPoolJsonPath)
+            : null;
+
         // --- 3. regulation patch ---
         progress?.Report($"{Hdr(3)} Patching regulation.bin (shop rows{(Options.ZeroBossDrops ? " + zero boss drops" : "")})");
         string sourceRegulation = Path.Combine(Options.SourceModDir, "regulation.bin");
@@ -235,16 +241,13 @@ public sealed class PipelineRunner
             }
             else
             {
-                string poolJsonPath = Path.Combine(
-                    Options.SourceModDir, SmithboxArmorPoolSource.DefaultRelativePath);
-                if (!File.Exists(poolJsonPath))
+                if (armorPool is null)
                 {
-                    progress?.Report($"        Roundtable care-package SKIPPED: armor pool JSON not found at {poolJsonPath}");
+                    progress?.Report($"        Roundtable care-package SKIPPED: armor pool JSON not found at {armorPoolJsonPath}");
                 }
                 else
                 {
                     progress?.Report($"        Rolling Roundtable care package (5 per slot, 4 slots)");
-                    var armorPool = new SmithboxArmorPoolSource(poolJsonPath);
                     progress?.Report($"        Armor pool loaded: {armorPool.TotalIds} ids "
                                      + $"(head={armorPool.GetIds(ArmorSlot.Head).Count}, "
                                      + $"chest={armorPool.GetIds(ArmorSlot.Chest).Count}, "

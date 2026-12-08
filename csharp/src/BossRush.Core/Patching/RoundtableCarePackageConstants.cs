@@ -75,15 +75,25 @@ public static class RoundtableCarePackageConstants
     /// </para></summary>
     public const uint OneShotGuardFlag = 1049308340u;
 
-    /// <summary>Shared <c>eventFlagId</c> arg passed to every
-    /// <c>DirectlyGivePlayerItem</c> call. Per the source mod owner's
-    /// guidance (and matching the vanilla pattern in m11_10's existing
-    /// <c>DirectlyGivePlayerItem(ItemType.Goods, 1290, 6001, 1)</c> call
-    /// at line 1240), this flag is a fixed magic value — the engine does
-    /// not dedup on it for grants triggered from this map. Outer
-    /// <see cref="OneShotGuardFlag"/> handles the "first visit only"
-    /// semantics; per-item dedup is therefore unnecessary.</summary>
-    public const uint SharedGiveFlagId = 6001u;
+    /// <summary>First of 16 flags that store a fingerprint of the 20
+    /// granted ids. Bit 0 lives at this flag. Together with
+    /// <see cref="OneShotGuardFlag"/> they decide whether this save
+    /// already received this exact roll. A new seed flips the bits, so
+    /// the same character gets the new set instead of keeping the old
+    /// one. Range <c>1049308341..1049308356</c>, outside every wipe.</summary>
+    public const uint FingerprintFlagBase = 1049308341u;
+
+    /// <summary>Width of <see cref="FingerprintFlagBase"/>.</summary>
+    public const int FingerprintBitCount = 16;
+
+    /// <summary>First of 20 per-item give flags, one per
+    /// <c>DirectlyGivePlayerItem</c> in give order (head, then chest,
+    /// arms, legs). Range <c>1049308360..1049308379</c>.</summary>
+    public const uint PerItemFlagBase = 1049308360u;
+
+    public static uint FingerprintFlag(int bit) => FingerprintFlagBase + (uint)bit;
+
+    public static uint PerItemFlag(int index) => PerItemFlagBase + (uint)index;
 
     /// <summary>Items granted per armor slot (head, chest, arms, legs).</summary>
     public const int ItemsPerSlot = 5;

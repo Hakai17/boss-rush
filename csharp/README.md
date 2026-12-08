@@ -38,6 +38,8 @@ drives every stage of the pipeline.
 - .NET SDK **8.0.100 or newer** (https://dot.net)
 - Windows 10/11 for the WPF GUI build (`net8.0-windows`). The CLI and Core
   library are plain `net8.0` and run on Linux / macOS too.
+- SHAKE-256 is implemented in managed code. Windows 11 24H2 is not required,
+  and the tool does not call the OS SHAKE provider.
 - No external tooling needed at runtime — all native dependencies (including
   `oo2core_6_win64.dll` used for Oodle inside DCX) are consumed by
   SoulsFormatsNEXT the same way the Phase 0 round-trip harness does.

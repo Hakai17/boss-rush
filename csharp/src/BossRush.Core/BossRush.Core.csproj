@@ -13,16 +13,13 @@
 
   <ItemGroup>
     <!--
-      SHAKE-256 is provided by System.Security.Cryptography.Shake256 which
-      ships natively in .NET 8. It's spec-compliant FIPS 202, so the output
-      bytes are identical to Python's hashlib.shake_256 — the determinism
-      guarantee the pipeline relies on.
+      SHAKE-256 is Shake256Managed in BossRush.Core.Prng: a FIPS 202 Keccak
+      with no OS crypto dependency. Output matches Python's hashlib.shake_256.
+      The runtime's System.Security.Cryptography.Shake256 only works on
+      Windows 11 build 25324+ (and OpenSSL on Linux), so it is not used.
 
-      Previously we used BouncyCastle.Cryptography 2.4.0 here, but that
-      package's XOF surface (ShakeDigest / IXof) varies between minor
-      versions (DoFinal-3-arg, DoOutput, etc. are intermittently present),
-      which made the call site brittle. Shake256 has a stable, documented
-      HashAlgorithm-style API and is already pulled in by the runtime.
+      BouncyCastle.Cryptography was tried earlier and dropped: its XOF
+      surface (ShakeDigest / IXof) changes between minor versions.
     -->
   </ItemGroup>
 

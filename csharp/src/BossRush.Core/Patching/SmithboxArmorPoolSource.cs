@@ -23,9 +23,11 @@ namespace BossRush.Core.Patching;
 /// Empirically (verified against this mod's stripped-names file) ~97%
 /// (794 / 820) of EquipParamProtector rows fall into slots 0..3; the
 /// remaining ~26 rows in slots 4..9 are cut/test/NPC-only entries which
-/// we drop. If the user later supplies a curated allow-list via a
-/// different <see cref="IArmorPoolSource"/> implementation, this heuristic
-/// becomes irrelevant.
+/// we drop, along with blank titles, "Type N", "Head"/"Body"/"Arms"/"Legs",
+/// and hairstyles. Those rows have no ProtectorName text, so the equipment
+/// menu draws them as "?ProtectorName?". If the user later supplies a curated
+/// allow-list via a different <see cref="IArmorPoolSource"/> implementation,
+/// this heuristic becomes irrelevant.
 /// </para>
 ///
 /// <para>
@@ -41,16 +43,20 @@ public sealed class SmithboxArmorPoolSource : IArmorPoolSource
         ".smithbox/Project/Stripped Row Names/EquipParamProtector.json";
 
     /// <summary>
-    /// Upper bound on player-grantable armor ids. EquipParamProtector rows
-    /// at <c>id &gt;= 2_000_000</c> are predominantly NPC-only variants
-    /// (5xxxxxxx for cut/dummy entries, 3xxxxxx for some boss armor with
-    /// no player bbox / inventory icon). Granting one of these via
-    /// <c>DirectlyGivePlayerItem</c> appears to silently no-op — the engine
-    /// rejects items the player can't equip. Cap defaults to 2M to keep
-    /// picks inside the vanilla + base DLC range; talisman/Erdtree-Boss
-    /// armor in 1.5M..1.9M still qualifies.
+    /// Base-game rows at or above this id are not player armor. The 2M and
+    /// 3M bands are NPC / cut entries that <c>DirectlyGivePlayerItem</c>
+    /// silently drops. Shadow of the Erdtree player armor lives in
+    /// <see cref="DlcPlayerArmorIdFloor"/>..<see cref="DlcPlayerArmorIdCeiling"/>
+    /// and is kept even though it sits above this ceiling.
     /// </summary>
     public const int DefaultPlayerObtainableIdCeiling = 2_000_000;
+
+    /// <summary>Inclusive floor of player-obtainable DLC protector ids.</summary>
+    public const int DlcPlayerArmorIdFloor = 5_000_000;
+
+    /// <summary>Exclusive ceiling of player-obtainable DLC protector ids.
+    /// The single 9M row in the stripped-names file stays out.</summary>
+    public const int DlcPlayerArmorIdCeiling = 6_000_000;
 
     private readonly Dictionary<ArmorSlot, IReadOnlyList<int>> _idsBySlot;
 
@@ -128,12 +134,17 @@ public sealed class SmithboxArmorPoolSource : IArmorPoolSource
             // rows that don't correspond to any of the four wearable slots.
             if (slotDigit < 0 || slotDigit > 3) continue;
 
-            // Skip rows above the player-obtainable ceiling. EquipParamProtector
-            // ships hundreds of NPC-only / cut / dummy rows in the 5M+ range
-            // (and some 3M boss armor) which DirectlyGivePlayerItem silently
-            // no-ops on — the engine refuses to put non-equippable items into
-            // the player inventory. Filtering up-front keeps the picker honest.
-            if (id >= idCeiling) continue;
+            // Base game below the ceiling, plus the DLC player-armor window.
+            // 2M / 3M / 9M rows are NPC or cut content and stay out.
+            bool baseGame = id < idCeiling;
+            bool dlc = id >= DlcPlayerArmorIdFloor && id < DlcPlayerArmorIdCeiling;
+            if (!baseGame && !dlc) continue;
+
+            // "Type 1", "Travel Hairstyle", and blank Smithbox names are cut
+            // or NPC rows. DirectlyGivePlayerItem still accepts the id, and
+            // the equipment menu then shows a single "?ProtectorName?" icon
+            // because the item-name FMG has no entry for them.
+            if (!IsWearablePlayerArmor(ReadRowName(entry))) continue;
 
             buckets[(ArmorSlot)slotDigit].Add(id);
         }
@@ -147,5 +158,39 @@ public sealed class SmithboxArmorPoolSource : IArmorPoolSource
             result[kv.Key] = arr;
         }
         return result;
+    }
+
+    private static string? ReadRowName(JsonElement entry)
+    {
+        if (!entry.TryGetProperty("Entries", out var names)
+            || names.ValueKind != JsonValueKind.Array)
+            return null;
+        foreach (var name in names.EnumerateArray())
+        {
+            if (name.ValueKind == JsonValueKind.String)
+                return name.GetString();
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Smithbox row title is a player armor name. Placeholder rows
+    /// ("Type 1", "Head", "Travel Hairstyle") and blank titles are not.
+    /// </summary>
+    internal static bool IsWearablePlayerArmor(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        if (name.Equals("Head", StringComparison.Ordinal)
+            || name.Equals("Body", StringComparison.Ordinal)
+            || name.Equals("Arms", StringComparison.Ordinal)
+            || name.Equals("Legs", StringComparison.Ordinal))
+            return false;
+        if (name.Contains("Hairstyle", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (name.StartsWith("Type ", StringComparison.Ordinal)
+            && int.TryParse(name.AsSpan(5), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out _))
+            return false;
+        return true;
     }
 }

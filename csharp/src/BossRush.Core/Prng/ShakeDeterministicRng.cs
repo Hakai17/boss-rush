@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace BossRush.Core.Prng;
@@ -28,13 +27,10 @@ namespace BossRush.Core.Prng;
 /// a different uniform-sampling algorithm — drops.canonical fingerprints
 /// depend on the exact sequence of rolls.
 ///
-/// SHAKE-256 is provided by <see cref="System.Security.Cryptography.Shake256"/>
-/// which ships natively in .NET 8. It wraps the OS's Keccak implementation
-/// (CNG on Windows 10+ via the OS-level SHAKE provider, OpenSSL 3 on Linux,
-/// CommonCrypto/BCrypt on macOS) and produces byte-identical output to
-/// Python's <c>hashlib.shake_256</c> — both are spec-compliant FIPS 202
-/// SHAKE-256. An <see cref="Shake256.IsSupported"/> probe in the constructor
-/// surfaces a clear error if the host OS is too old (e.g. pre-1903 Win10).
+/// SHAKE-256 is <see cref="Shake256Managed"/>, a FIPS 202 Keccak that does
+/// not call the OS crypto library. Output matches Python's
+/// <c>hashlib.shake_256</c>. The same seed therefore rolls the same shop
+/// on Windows 10, older Windows 11, Linux, and macOS.
 /// </summary>
 public sealed class ShakeDeterministicRng
 {
@@ -54,12 +50,6 @@ public sealed class ShakeDeterministicRng
 
     public ShakeDeterministicRng(string seed, string domain = "")
     {
-        if (!Shake256.IsSupported)
-        {
-            throw new PlatformNotSupportedException(
-                "SHAKE-256 is not supported on this OS/runtime. Requires .NET 8 " +
-                "on Windows 10 1903+ (CNG), Linux with OpenSSL 3+, or macOS 11+.");
-        }
         _seedBytes = Encoding.UTF8.GetBytes(seed);
         _domainBytes = Encoding.UTF8.GetBytes(domain);
         _counter = 0;
@@ -69,30 +59,27 @@ public sealed class ShakeDeterministicRng
 
     private void Refill()
     {
-        // Re-create a fresh sponge state per refill. Shake256 is a
-        // HashAlgorithm-style streaming API: AppendData feeds the absorb
-        // phase, GetHashAndReset runs the squeeze phase for N bytes.
-        using var shake = new Shake256();
+        // Fresh sponge per refill. Append absorbs; Squeeze is the FIPS 202
+        // squeeze of exactly RefillSize bytes, matching
+        // hashlib.shake_256(absorbed).digest(256).
+        var shake = new Shake256Managed();
 
-        shake.AppendData(DomainTag);
+        shake.Append(DomainTag);
 
         Span<byte> lenBuf = stackalloc byte[8];
         WriteU32LE(lenBuf, (uint)_seedBytes.Length);
-        shake.AppendData(lenBuf[..4]);
-        shake.AppendData(_seedBytes);
+        shake.Append(lenBuf[..4]);
+        shake.Append(_seedBytes);
 
         WriteU32LE(lenBuf, (uint)_domainBytes.Length);
-        shake.AppendData(lenBuf[..4]);
-        shake.AppendData(_domainBytes);
+        shake.Append(lenBuf[..4]);
+        shake.Append(_domainBytes);
 
         WriteU64LE(lenBuf, _counter);
-        shake.AppendData(lenBuf);
+        shake.Append(lenBuf);
         _counter++;
 
-        // GetHashAndReset(outputLength) finalizes and squeezes exactly
-        // `outputLength` bytes — byte-identical to Python's
-        // `hashlib.shake_256(absorbed).digest(256)`.
-        _buf = shake.GetHashAndReset(RefillSize);
+        _buf = shake.Squeeze(RefillSize);
         _pos = 0;
     }
 

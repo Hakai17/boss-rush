@@ -118,35 +118,38 @@ public class RoundtableCarePackageSplicerTests
         Assert.Equal(RoundtableCarePackageConstants.CarePackageEventId, (uint)ev.ID);
         Assert.Equal(EMEVD.Event.RestBehaviorType.Default, ev.RestBehavior);
 
-        // [0] EndIfEventFlag(guard) + [1] Wait + [2] SetEventFlag(guard)
-        // + [3..22] 20× DirectlyGivePlayerItem
-        Assert.Equal(3 + RoundtableCarePackageConstants.TotalItems, ev.Instructions.Count);
+        int checks = 1 + RoundtableCarePackageConstants.FingerprintBitCount;
+        int firstGive = CarePackageEventBuilder.FirstGiveInstructionIndex;
+        Assert.Equal(firstGive + RoundtableCarePackageConstants.TotalItems, ev.Instructions.Count);
 
-        // [0] EndIf(EventFlag(OneShotGuardFlag))
+        ushort fingerprint = CarePackageEventBuilder.Fingerprint(roll);
+
+        // [0] skip when the guard is OFF. A miss skips the other checks and the End.
         Assert.Equal(PatchConstants.BankControlFlowEvent, ev.Instructions[0].Bank);
-        Assert.Equal(PatchConstants.IdEndIfEventFlag, ev.Instructions[0].ID);
-        Assert.Equal(PatchConstants.FlagTypeEventFlag, ev.Instructions[0].ArgData[2]);
-        uint guardFlagAtEndIf = BinaryPrimitives.ReadUInt32LittleEndian(
-            ev.Instructions[0].ArgData.AsSpan(4, 4));
-        Assert.Equal(RoundtableCarePackageConstants.OneShotGuardFlag, guardFlagAtEndIf);
+        Assert.Equal(PatchConstants.IdSkipIfEventFlag, ev.Instructions[0].ID);
+        Assert.Equal((byte)checks, ev.Instructions[0].ArgData[0]);
+        Assert.Equal(PatchConstants.FlagStateOff, ev.Instructions[0].ArgData[1]);
+        uint guardFlag = BinaryPrimitives.ReadUInt32LittleEndian(ev.Instructions[0].ArgData.AsSpan(4, 4));
+        Assert.Equal(RoundtableCarePackageConstants.OneShotGuardFlag, guardFlag);
 
-        // [1] WaitFixedTimeSeconds
-        Assert.Equal(PatchConstants.BankWait, ev.Instructions[1].Bank);
-        Assert.Equal(PatchConstants.IdWaitFixedTimeSeconds, ev.Instructions[1].ID);
+        for (int bit = 0; bit < RoundtableCarePackageConstants.FingerprintBitCount; bit++)
+        {
+            var skip = ev.Instructions[1 + bit];
+            bool bitOn = ((fingerprint >> bit) & 1) == 1;
+            byte opposite = bitOn ? PatchConstants.FlagStateOff : PatchConstants.FlagStateOn;
+            Assert.Equal(PatchConstants.IdSkipIfEventFlag, skip.ID);
+            Assert.Equal((byte)(checks - 1 - bit), skip.ArgData[0]);
+            Assert.Equal(opposite, skip.ArgData[1]);
+            uint flag = BinaryPrimitives.ReadUInt32LittleEndian(skip.ArgData.AsSpan(4, 4));
+            Assert.Equal(RoundtableCarePackageConstants.FingerprintFlag(bit), flag);
+        }
 
-        // [2] SetEventFlag(OneShotGuardFlag, ON)
-        Assert.Equal(PatchConstants.BankEvent, ev.Instructions[2].Bank);
-        Assert.Equal(PatchConstants.IdSetEventFlag, ev.Instructions[2].ID);
-        Assert.Equal(PatchConstants.FlagTypeEventFlag, ev.Instructions[2].ArgData[0]);
-        uint guardFlagAtSet = BinaryPrimitives.ReadUInt32LittleEndian(
-            ev.Instructions[2].ArgData.AsSpan(4, 4));
-        Assert.Equal(RoundtableCarePackageConstants.OneShotGuardFlag, guardFlagAtSet);
-        Assert.Equal(PatchConstants.FlagStateOn, ev.Instructions[2].ArgData[8]);
+        Assert.Equal(PatchConstants.IdEndUnconditionally, ev.Instructions[checks].ID);
 
-        // [3..22] 20× DirectlyGivePlayerItem
+        // Gives: one flag each, armor type, count 1.
         for (int i = 0; i < RoundtableCarePackageConstants.TotalItems; i++)
         {
-            var ins = ev.Instructions[3 + i];
+            var ins = ev.Instructions[firstGive + i];
             Assert.Equal(PatchConstants.BankEvent, ins.Bank);
             Assert.Equal(PatchConstants.IdDirectlyGivePlayerItem, ins.ID);
 
@@ -155,7 +158,7 @@ public class RoundtableCarePackageSplicerTests
             uint count = BinaryPrimitives.ReadUInt32LittleEndian(ins.ArgData.AsSpan(12, 4));
 
             Assert.Equal(PatchConstants.ItemTypeArmor, (byte)type);
-            Assert.Equal(RoundtableCarePackageConstants.SharedGiveFlagId, flag);
+            Assert.Equal(RoundtableCarePackageConstants.PerItemFlag(i), flag);
             Assert.Equal(1u, count);
         }
     }
@@ -168,11 +171,11 @@ public class RoundtableCarePackageSplicerTests
         EMEVD.Event ev = CarePackageEventBuilder.BuildEvent(roll);
 
         var giveIds = new List<int>();
+        int firstGive = CarePackageEventBuilder.FirstGiveInstructionIndex;
         for (int i = 0; i < RoundtableCarePackageConstants.TotalItems; i++)
         {
-            // Gives sit at indices [3..22] (after EndIf, Wait, SetFlag).
             uint id = BinaryPrimitives.ReadUInt32LittleEndian(
-                ev.Instructions[3 + i].ArgData.AsSpan(4, 4));
+                ev.Instructions[firstGive + i].ArgData.AsSpan(4, 4));
             giveIds.Add((int)id);
         }
 
@@ -266,11 +269,10 @@ public class RoundtableCarePackageSplicerTests
         Assert.True(second.TriggerAlreadyPresent);
 
         // The replaced event body should reflect rollB ids.
-        // Layout: [0]=EndIfEventFlag, [1]=Wait, [2]=SetEventFlag, [3]=first give, ...
         var replaced = emevd.Events.Single(
             e => e.ID == RoundtableCarePackageConstants.CarePackageEventId);
         uint firstGiveId = BinaryPrimitives.ReadUInt32LittleEndian(
-            replaced.Instructions[3].ArgData.AsSpan(4, 4));
+            replaced.Instructions[CarePackageEventBuilder.FirstGiveInstructionIndex].ArgData.AsSpan(4, 4));
         Assert.Equal((uint)rollB.Head[0], firstGiveId);
     }
 
@@ -297,10 +299,11 @@ public class RoundtableCarePackageSplicerTests
 
         var careEv = reloaded.Events.Single(
             e => e.ID == RoundtableCarePackageConstants.CarePackageEventId);
-        Assert.Equal(3 + RoundtableCarePackageConstants.TotalItems, careEv.Instructions.Count);
+        Assert.Equal(
+            CarePackageEventBuilder.FirstGiveInstructionIndex + RoundtableCarePackageConstants.TotalItems,
+            careEv.Instructions.Count);
 
-        // Last instruction is the last give (Legs[4]); the SetEventFlag now
-        // sits at index [2] before the give chain.
+        // Last instruction is the last give (Legs[4]).
         uint lastId = BinaryPrimitives.ReadUInt32LittleEndian(
             careEv.Instructions[^1].ArgData.AsSpan(4, 4));
         Assert.Equal((uint)roll.Legs[^1], lastId);
@@ -339,7 +342,16 @@ public class SmithboxArmorPoolSourceTests
             { "ID": 380000, "Entries": [ "x" ] },
             { "ID": 380100, "Entries": [ "x" ] },
             { "ID": 380200, "Entries": [ "x" ] },
-            { "ID": 380300, "Entries": [ "x" ] }
+            { "ID": 380300, "Entries": [ "x" ] },
+            { "ID": 2500000, "Entries": [ "x" ] },
+            { "ID": 3000100, "Entries": [ "x" ] },
+            { "ID": 5210000, "Entries": [ "x" ] },
+            { "ID": 5900300, "Entries": [ "x" ] },
+            { "ID": 9999000, "Entries": [ "x" ] },
+            { "ID": 6000, "Entries": [ "Type 1" ] },
+            { "ID": 7000, "Entries": [ "Travel Hairstyle" ] },
+            { "ID": 9000, "Entries": [ "" ] },
+            { "ID": 10000, "Entries": [ "Head" ] }
           ]
         }
         """;
@@ -348,11 +360,17 @@ public class SmithboxArmorPoolSourceTests
         {
             var pool = new SmithboxArmorPoolSource(path);
 
-            Assert.Equal(new[] { 1000, 380000 }, pool.GetIds(ArmorSlot.Head));
+            Assert.Equal(new[] { 1000, 380000, 5210000 }, pool.GetIds(ArmorSlot.Head));
+            Assert.DoesNotContain(6000, pool.GetIds(ArmorSlot.Head));
+            Assert.DoesNotContain(7000, pool.GetIds(ArmorSlot.Head));
+            Assert.DoesNotContain(9000, pool.GetIds(ArmorSlot.Head));
+            Assert.DoesNotContain(10000, pool.GetIds(ArmorSlot.Head));
             Assert.Equal(new[] { 1100, 380100 }, pool.GetIds(ArmorSlot.Chest));
             Assert.Equal(new[] { 1200, 380200 }, pool.GetIds(ArmorSlot.Arms));
-            Assert.Equal(new[] { 1300, 380300 }, pool.GetIds(ArmorSlot.Legs));
-            Assert.Equal(8, pool.TotalIds); // 1400 dropped
+            Assert.Equal(new[] { 1300, 380300, 5900300 }, pool.GetIds(ArmorSlot.Legs));
+            // 1400 is a bad slot. 2500000 / 3000100 / 9999000 are outside
+            // the base-game ceiling and the DLC window.
+            Assert.Equal(10, pool.TotalIds);
         }
         finally { System.IO.File.Delete(path); }
     }
@@ -362,5 +380,50 @@ public class SmithboxArmorPoolSourceTests
     {
         Assert.Throws<System.IO.FileNotFoundException>(
             () => new SmithboxArmorPoolSource(@"C:\does\not\exist.json"));
+    }
+
+    [Fact]
+    public void FiveSeeds_OnRealProtectorJson_DifferInEverySlot()
+    {
+        string? path = FindProtectorJson();
+        if (path == null)
+        {
+            Assert.True(true, "EquipParamProtector.json is not in this tree.");
+            return;
+        }
+
+        var pool = new SmithboxArmorPoolSource(path);
+        Assert.Contains(pool.GetIds(ArmorSlot.Head), id => id >= SmithboxArmorPoolSource.DlcPlayerArmorIdFloor);
+        Assert.DoesNotContain(3000, pool.GetIds(ArmorSlot.Head));
+        Assert.DoesNotContain(5000, pool.GetIds(ArmorSlot.Head));
+        Assert.DoesNotContain(10000, pool.GetIds(ArmorSlot.Head));
+
+        string[] seeds = { "seed-1", "seed-2", "seed-3", "seed-4", "seed-5" };
+        var rolls = seeds.Select(s => CarePackagePicker.Pick(pool, s)).ToList();
+
+        Assert.Equal(5, rolls.Select(r => string.Join(",", r.Head)).Distinct().Count());
+        Assert.Equal(5, rolls.Select(r => string.Join(",", r.Chest)).Distinct().Count());
+        Assert.Equal(5, rolls.Select(r => string.Join(",", r.Arms)).Distinct().Count());
+        Assert.Equal(5, rolls.Select(r => string.Join(",", r.Legs)).Distinct().Count());
+    }
+
+    private static string? FindProtectorJson()
+    {
+        var dir = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            string candidate = System.IO.Path.Combine(
+                dir.FullName,
+                "data", "source_mod", "mod", ".smithbox", "Project",
+                "Stripped Row Names", "EquipParamProtector.json");
+            if (System.IO.File.Exists(candidate)) return candidate;
+            candidate = System.IO.Path.Combine(
+                dir.FullName,
+                "csharp", "data", "source_mod", "mod", ".smithbox", "Project",
+                "Stripped Row Names", "EquipParamProtector.json");
+            if (System.IO.File.Exists(candidate)) return candidate;
+            dir = dir.Parent;
+        }
+        return null;
     }
 }

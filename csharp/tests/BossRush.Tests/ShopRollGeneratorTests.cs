@@ -457,6 +457,29 @@ public class ShopRollGeneratorTests
     }
 
     [Fact]
+    public void FiveSeeds_EachCategory_ProducesDistinctIdSequences()
+    {
+        var pool = MakePool(20, 20, 20, 10, greatRuneCount: 5, headArmorCount: 18);
+        string[] seeds = { "seed-1", "seed-2", "seed-3", "seed-4", "seed-5" };
+        var plans = seeds.Select(seed => ShopRollGenerator.BuildPlan(seed, pool)).ToList();
+
+        AssertDistinct(plans, ShopSlotKinds.Weapon);
+        AssertDistinct(plans, ShopSlotKinds.Talisman);
+        AssertDistinct(plans, ShopSlotKinds.AshOfWar);
+        AssertDistinct(plans, ShopSlotKinds.Tear);
+        AssertDistinct(plans, ShopSlotKinds.HeadArmor);
+        AssertDistinct(plans, ShopSlotKinds.GreatRune);
+    }
+
+    private static void AssertDistinct(List<TierRewardsPlan> plans, string kind)
+    {
+        var sequences = plans.Select(plan => string.Join(",",
+            plan.Tiers.SelectMany(tier => tier.Slots.Where(slot => slot.Kind == kind)
+                .Select(slot => slot.ParamId.ToString(System.Globalization.CultureInfo.InvariantCulture))))).ToList();
+        Assert.Equal(plans.Count, sequences.Distinct().Count());
+    }
+
+    [Fact]
     public void HeadArmor_ArmorRowsMapToProtectorEquipType()
     {
         // Belt-and-braces against a regression in MapEquipType: a plan with
