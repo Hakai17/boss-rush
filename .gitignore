@@ -5,6 +5,7 @@
 .vs/
 *.user
 *.suo
+csharp/publish/
 
 # OS
 .DS_Store
